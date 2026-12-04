@@ -8,6 +8,7 @@ const list = (value = '') => value.split(',').map(x => x.trim()).filter(Boolean)
 
 export const config = {
   token: process.env.BOT_TOKEN || '',
+  botApiRoot: (process.env.BOT_API_ROOT || 'https://api.telegram.org').replace(/\/$/, ''),
   owners: new Set(list(process.env.BOT_OWNER_IDS).map(String)),
   mode: process.env.APP_MODE || 'hybrid',
   polling: process.env.POLLING_ENABLED !== 'false',
@@ -17,7 +18,7 @@ export const config = {
   workerPollMs: num('WORKER_POLL_MS', 2500),
   maxActivePerUser: num('MAX_ACTIVE_JOBS_PER_USER', 2),
   maxUrlBytes: num('MAX_URL_BYTES', 2 * 1024 ** 3),
-  maxTelegramFileBytes: num('MAX_TELEGRAM_FILE_BYTES', 20 * 1024 ** 2),
+  maxTelegramFileBytes: num('MAX_TELEGRAM_FILE_BYTES', 2 * 1024 ** 3),
   maxUrlLength: num('MAX_URL_LENGTH', 4096),
   rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 8),
   tempDir: process.env.TEMP_DIR || '/tmp/filestreamupload',
