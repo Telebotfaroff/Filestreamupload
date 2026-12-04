@@ -83,7 +83,7 @@ async function loop() {
 📄 <b>${escape(result.name || downloaded.fileName)}</b>
 📦 ${formatBytes(result.size)}
 
-🔗 <a href="${escape(result.share_url)}">Open your FileNext link</a>
+🔗 <b>Your FileNext share link</b>
 <code>${escape(result.share_url)}</code>
 
 🆔 Job #${job.id}`);
