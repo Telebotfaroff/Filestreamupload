@@ -1,9 +1,11 @@
 import { Bot, InlineKeyboard } from 'grammy';
 import { config } from './config.js';
 import { registerUser, enqueue, listJobs, getStats } from './queue.js';
+import { registerAdmin } from './admin.js';
 
 export function createBot() {
   const bot = new Bot(config.token);
+  registerAdmin(bot);
   bot.command('start', async ctx => {
     await registerUser(ctx.from);
     await ctx.reply(
