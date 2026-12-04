@@ -49,7 +49,7 @@ async function downloadTelegramFile(job, directory) {
 async function notify(job, text) {
   if (!config.token) return;
   try {
-    await fetch(`https://api.telegram.org/bot${config.token}/sendMessage`, {
+    await fetch(`${config.botApiRoot}/bot${config.token}/sendMessage`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ chat_id: job.chat_id, text, disable_web_page_preview: false })
     });
