@@ -4,7 +4,7 @@ import { recoverStaleJobs } from './queue.js';
 import { createBot } from './bot.js';
 import { runWorkers, stopWorkers } from './worker.js';
 
-validateConfig();
+validateConfig({ requireBot: config.mode !== 'worker' });
 await migrate();
 await recoverStaleJobs();
 
