@@ -22,6 +22,8 @@ export const config = {
   maxUrlLength: num('MAX_URL_LENGTH', 4096),
   rateLimitPerMinute: num('RATE_LIMIT_PER_MINUTE', 8),
   tempDir: process.env.TEMP_DIR || '/tmp/filestreamupload',
+  pythonBin: process.env.PYTHON_BIN || 'python3',
+  wzgram: { apiId: process.env.WZGRAM_API_ID || '', apiHash: process.env.WZGRAM_API_HASH || '', timeoutMs: num('WZGRAM_DOWNLOAD_TIMEOUT_MS', 30 * 60 * 1000) },
   logLevel: process.env.LOG_LEVEL || 'info',
   filenext: {
     dailyLimitBytes: num('FILENEXT_DAILY_LIMIT_BYTES', 10 * 1024 ** 3),
