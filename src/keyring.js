@@ -62,8 +62,20 @@ export async function chooseApiKey(expectedBytes = 0) {
       LIMIT 1 FOR UPDATE SKIP LOCKED
     `, [reserve, config.filenext.dailyLimitBytes]);
     if (!result.rows.length) {
+      const state = await client.query(`
+        SELECT COUNT(*) FILTER (WHERE enabled=TRUE)::int AS enabled_count,
+          COUNT(*) FILTER (WHERE enabled=TRUE AND
+            (CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN 0 ELSE daily_used_bytes END) < $1)::int AS available_count
+        FROM api_keys
+      `, [config.filenext.dailyLimitBytes]);
       await client.query('COMMIT');
-      throw new Error('No enabled FileNext API key has enough daily quota remaining.');
+      const message = state.rows[0].enabled_count === 0
+        ? 'No enabled FileNext API key is configured. Add one with /addkey LABEL API_KEY, then check /keys.'
+        : 'All enabled FileNext API keys have reached their daily quota or cannot fit this file. Add another key or wait for the UTC daily reset.';
+      const error = new Error(message);
+      error.retryable = false;
+      error.code = 'FILENEXT_KEY_UNAVAILABLE';
+      throw error;
     }
     const row = result.rows[0];
     await client.query(`UPDATE api_keys SET usage_day=(NOW() AT TIME ZONE 'UTC')::date,
