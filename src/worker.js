@@ -14,6 +14,14 @@ const workerId = `${os.hostname()}-${process.pid}-${randomUUID().slice(0,8)}`;
 let stopping = false;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const execFileAsync = promisify(execFile);
+const escape = value => String(value ?? '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+const formatBytes = value => {
+  const n = Number(value || 0);
+  if (!n) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1);
+  return `${(n / 1024 ** i).toFixed(i ? 2 : 0)} ${units[i]}`;
+};
 
 export async function runWorkers() {
   await mkdir(config.tempDir, { recursive: true });
@@ -40,10 +48,12 @@ async function downloadTelegramFile(job, directory) {
 async function notify(job, text) {
   if (!config.token) return;
   try {
-    await fetch(`${config.botApiRoot}/bot${config.token}/sendMessage`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: job.chat_id, text, disable_web_page_preview: false })
+    const response = await fetch(`${config.botApiRoot}/bot${config.token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: job.chat_id, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
     });
+    if (!response.ok) console.error('[worker] notification rejected:', response.status, await response.text().catch(() => ''));
   } catch (error) { console.error('[worker] notification failed:', error.message); }
 }
 
@@ -67,13 +77,27 @@ async function loop() {
       await adjustKeyReservation(reservation.id, reservation.reservedBytes, Math.ceil(result.size / (1024 * 1024)) * 1024 * 1024);
       reservation = null;
       await completeJob(job.id, { fileName: result.name || downloaded.fileName, fileSize: result.size, resultUrl: result.share_url });
-      await notify(job, `Upload complete ✔️\n\n${result.name || downloaded.fileName}\n${result.share_url}`);
+      await notify(job, `✅ <b>Upload completed!</b>
+━━━━━━━━━━━━━━━━━━━━
+
+📄 <b>${escape(result.name || downloaded.fileName)}</b>
+📦 ${formatBytes(result.size)}
+
+🔗 <a href="${escape(result.share_url)}">Open your FileNext link</a>
+<code>${escape(result.share_url)}</code>
+
+🆔 Job #${job.id}`);
       console.log(`[worker:${workerId}] job ${job.id} uploaded (${result.size} bytes)`);
     } catch (error) {
       if (reservation) await adjustKeyReservation(reservation.id, reservation.reservedBytes, 0).catch(() => {});
       const retry = error.retryable !== false;
       await failJob(job.id, error.message, retry);
-      await notify(job, `Upload ${retry ? 'temporarily failed; queued for retry' : 'failed'} · Job #${job.id}\n${error.message}`);
+      await notify(job, `${retry ? '⚠️ <b>Upload temporarily interrupted</b>' : '❌ <b>Upload failed</b>'}
+━━━━━━━━━━━━━━━━━━━━
+
+🆔 Job #${job.id}
+${escape(error.message)}
+${retry ? '\n🔄 The job will be retried automatically.' : '\n💡 Fix the issue and submit the file again.'}`);
       console.error(`[worker:${workerId}] job ${job.id} failed:`, error.message);
       if (error.status === 429 && error.retryAfter) await sleep(Math.min(error.retryAfter * 1000, 60_000));
     } finally {
