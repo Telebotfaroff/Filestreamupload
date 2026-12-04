@@ -22,22 +22,28 @@ async function downloadTelegramFile(job, directory) {
   if (!config.token) throw new Error('BOT_TOKEN is required to download Telegram files.');
   const fileId = job.source_json?.fileId;
   if (!fileId) throw new Error('Telegram file ID is missing from the job.');
-  const api = `https://api.telegram.org/bot${config.token}`;
+  const api = `${config.botApiRoot}/bot${config.token}`;
   const metaResponse = await fetch(`${api}/getFile?file_id=${encodeURIComponent(fileId)}`);
   const meta = await metaResponse.json();
   if (!metaResponse.ok || !meta.ok || !meta.result?.file_path) throw new Error(meta.description || 'Telegram getFile failed.');
   const size = Number(meta.result.file_size || job.file_size || 0);
-  if (size > 20 * 1024 * 1024) throw new Error('Telegram Bot API download limit is 20 MB. Large Telegram files need a user-mode client or local Bot API server.');
-  const fileResponse = await fetch(`https://api.telegram.org/file/bot${config.token}/${meta.result.file_path}`);
-  if (!fileResponse.ok || !fileResponse.body) throw new Error(`Telegram file download failed: HTTP ${fileResponse.status}`);
+  if (size > config.maxTelegramFileBytes) throw new Error('Telegram file exceeds MAX_TELEGRAM_FILE_BYTES.');
+  const path = await import('node:path');
+  const { copyFile, stat } = await import('node:fs/promises');
   const { pipeline } = await import('node:stream/promises');
   const { Readable } = await import('node:stream');
   const { createWriteStream } = await import('node:fs');
-  const path = await import('node:path');
   const name = String(job.file_name || path.basename(meta.result.file_path)).replace(/[\\/\\x00-\\x1f]/g, '_').slice(0, 180);
   const output = path.join(directory, name || `telegram-${job.id}.bin`);
-  await pipeline(Readable.fromWeb(fileResponse.body), createWriteStream(output, { flags: 'wx' }));
-  return { path: output, fileName: name, fileSize: size, contentType: 'application/octet-stream' };
+  if (path.isAbsolute(meta.result.file_path)) {
+    await copyFile(meta.result.file_path, output);
+  } else {
+    const fileResponse = await fetch(`${config.botApiRoot}/file/bot${config.token}/${meta.result.file_path}`);
+    if (!fileResponse.ok || !fileResponse.body) throw new Error(`Telegram file download failed: HTTP ${fileResponse.status}`);
+    await pipeline(Readable.fromWeb(fileResponse.body), createWriteStream(output, { flags: 'wx' }));
+  }
+  const actualSize = (await stat(output)).size;
+  return { path: output, fileName: name, fileSize: actualSize || size, contentType: 'application/octet-stream' };
 }
 
 async function notify(job, text) {
