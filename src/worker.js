@@ -64,10 +64,10 @@ async function loop() {
         ? await downloadUrl(job.source_json.url, dir)
         : await downloadTelegramFile(job, dir);
       if (downloaded.fileSize > 2 * 1024 ** 3) throw new Error('File exceeds FileNext standard upload limit. Resumable uploads are not enabled yet.');
-      reservation = await chooseApiKey(downloaded.fileSize);
+      reservation = await chooseApiKey(Math.ceil(downloaded.fileSize / (1024 * 1024)) * 1024 * 1024);
       const result = await new FileNextClient(reservation.apiKey, { timeoutMs: config.filenext.timeoutMs })
         .uploadFile(downloaded.path, { fileName: downloaded.fileName, mimeType: downloaded.contentType });
-      await adjustKeyReservation(reservation.id, downloaded.fileSize, result.size);
+      await adjustKeyReservation(reservation.id, reservation.reservedBytes, Math.ceil(result.size / (1024 * 1024)) * 1024 * 1024);
       reservation = null;
       await completeJob(job.id, { fileName: result.name || downloaded.fileName, fileSize: result.size, resultUrl: result.share_url });
       await notify(job, `Upload complete ✔️\n\n${result.name || downloaded.fileName}\n${result.share_url}`);
