@@ -1,6 +1,9 @@
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import path from 'node:path';
 import { config } from './config.js';
 import { claimJob, completeJob, failJob } from './queue.js';
 import { FileNextClient } from './filenext.js';
@@ -10,6 +13,7 @@ import { chooseApiKey, adjustKeyReservation } from './keyring.js';
 const workerId = `${os.hostname()}-${process.pid}-${randomUUID().slice(0,8)}`;
 let stopping = false;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const execFileAsync = promisify(execFile);
 
 export async function runWorkers() {
   await mkdir(config.tempDir, { recursive: true });
@@ -19,31 +23,18 @@ export async function runWorkers() {
 export function stopWorkers() { stopping = true; }
 
 async function downloadTelegramFile(job, directory) {
-  if (!config.token) throw new Error('BOT_TOKEN is required to download Telegram files.');
-  const fileId = job.source_json?.fileId;
-  if (!fileId) throw new Error('Telegram file ID is missing from the job.');
-  const api = `${config.botApiRoot}/bot${config.token}`;
-  const metaResponse = await fetch(`${api}/getFile?file_id=${encodeURIComponent(fileId)}`);
-  const meta = await metaResponse.json();
-  if (!metaResponse.ok || !meta.ok || !meta.result?.file_path) throw new Error(meta.description || 'Telegram getFile failed.');
-  const size = Number(meta.result.file_size || job.file_size || 0);
-  if (size > config.maxTelegramFileBytes) throw new Error('Telegram file exceeds MAX_TELEGRAM_FILE_BYTES.');
-  const path = await import('node:path');
-  const { copyFile, stat } = await import('node:fs/promises');
-  const { pipeline } = await import('node:stream/promises');
-  const { Readable } = await import('node:stream');
-  const { createWriteStream } = await import('node:fs');
-  const name = String(job.file_name || path.basename(meta.result.file_path)).replace(/[\\/\\x00-\\x1f]/g, '_').slice(0, 180);
-  const output = path.join(directory, name || `telegram-${job.id}.bin`);
-  if (path.isAbsolute(meta.result.file_path)) {
-    await copyFile(meta.result.file_path, output);
-  } else {
-    const fileResponse = await fetch(`${config.botApiRoot}/file/bot${config.token}/${meta.result.file_path}`);
-    if (!fileResponse.ok || !fileResponse.body) throw new Error(`Telegram file download failed: HTTP ${fileResponse.status}`);
-    await pipeline(Readable.fromWeb(fileResponse.body), createWriteStream(output, { flags: 'wx' }));
-  }
-  const actualSize = (await stat(output)).size;
-  return { path: output, fileName: name, fileSize: actualSize || size, contentType: 'application/octet-stream' };
+  const source = job.source_json || {};
+  const messageId = source.messageId;
+  if (!messageId || !job.chat_id) throw new Error('Telegram chat/message reference is missing.');
+  if (!config.wzgram.apiId || !config.wzgram.apiHash) throw new Error('WZGRAM_API_ID and WZGRAM_API_HASH are required.');
+  const safeName = String(job.file_name || `telegram-${job.id}.bin`).replace(/[\\/\x00-\x1f]/g, '_').slice(0, 180);
+  const output = path.join(directory, safeName || `telegram-${job.id}.bin`);
+  const helper = path.resolve('scripts/wzgram_download.py');
+  await execFileAsync(config.pythonBin, [helper, String(job.chat_id), String(messageId), output], { env: process.env, timeout: config.wzgram.timeoutMs, maxBuffer: 1024 * 1024 });
+  const details = await stat(output);
+  if (!details.size) throw new Error('WZGram returned an empty Telegram download.');
+  if (details.size > config.maxTelegramFileBytes) throw new Error('Telegram file exceeds MAX_TELEGRAM_FILE_BYTES.');
+  return { path: output, fileName: safeName, fileSize: details.size, contentType: source.mimeType || 'application/octet-stream' };
 }
 
 async function notify(job, text) {
