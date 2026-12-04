@@ -28,7 +28,7 @@ export class FileNextClient {
     if (!info.isFile() || info.size <= 0) throw new Error('Upload file is empty or unavailable.');
     if (info.size > 2 * 1024 ** 3) throw new FileNextError('File exceeds the 2 GiB standard upload limit; resumable upload is required.', { status: 413 });
     const name = String(fileName || filePath.split(/[\\/]/).pop()).slice(0, 255);
-    if (!name || /[/\\\\\\x00-\\x1f\\x7f]/.test(name)) throw new Error('Invalid FileNext filename.');
+    if (!name || name.includes('/') || name.includes('\\\\') || /[\\x00-\\x1f\\x7f]/.test(name)) throw new Error('Invalid FileNext filename.');
 
     const form = new FormData();
     form.append('file', createReadStream(filePath), { filename: name, contentType: mimeType, knownLength: info.size });
