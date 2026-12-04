@@ -1,19 +1,17 @@
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, stat } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import path from 'node:path';
 import { config } from './config.js';
 import { claimJob, completeJob, failJob } from './queue.js';
 import { FileNextClient } from './filenext.js';
 import { downloadUrl } from './downloader.js';
 import { chooseApiKey, adjustKeyReservation } from './keyring.js';
+import { downloadTelegramMedia } from './wzgram.js';
 
 const workerId = `${os.hostname()}-${process.pid}-${randomUUID().slice(0,8)}`;
 let stopping = false;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const execFileAsync = promisify(execFile);
 const escape = value => String(value ?? '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
 const formatBytes = value => {
   const n = Number(value || 0);
@@ -37,8 +35,7 @@ async function downloadTelegramFile(job, directory) {
   if (!config.wzgram.apiId || !config.wzgram.apiHash) throw new Error('WZGRAM_API_ID and WZGRAM_API_HASH are required.');
   const safeName = String(job.file_name || `telegram-${job.id}.bin`).replace(/[\\/\x00-\x1f]/g, '_').slice(0, 180);
   const output = path.join(directory, safeName || `telegram-${job.id}.bin`);
-  const helper = path.resolve('scripts/wzgram_download.py');
-  await execFileAsync(config.pythonBin, [helper, String(job.chat_id), String(messageId), output], { env: process.env, timeout: config.wzgram.timeoutMs, maxBuffer: 1024 * 1024 });
+  await downloadTelegramMedia(job.chat_id, messageId, output);
   const details = await stat(output);
   if (!details.size) throw new Error('WZGram returned an empty Telegram download.');
   if (details.size > config.maxTelegramFileBytes) throw new Error('Telegram file exceeds MAX_TELEGRAM_FILE_BYTES.');
@@ -99,7 +96,7 @@ async function loop() {
 ${escape(error.message)}
 ${retry ? '\n🔄 The job will be retried automatically.' : '\n💡 Fix the issue and submit the file again.'}`);
       console.error(`[worker:${workerId}] job ${job.id} failed:`, error.message);
-      if (error.status === 429 && error.retryAfter) await sleep(Math.min(error.retryAfter * 1000, 60_000));
+      if (error.retryAfter && error.retryable) await sleep(Math.min(error.retryAfter * 1000, 60_000));
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
