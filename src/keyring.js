@@ -59,7 +59,7 @@ export async function chooseApiKey(expectedBytes = 0) {
       WHERE enabled=TRUE
         AND (CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN 0 ELSE daily_used_bytes END) + $1 <= $2
       ORDER BY last_used_at NULLS FIRST, id
-      FOR UPDATE SKIP LOCKED LIMIT 1
+      LIMIT 1 FOR UPDATE SKIP LOCKED
     `, [reserve, config.filenext.dailyLimitBytes]);
     if (!result.rows.length) {
       await client.query('COMMIT');
