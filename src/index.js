@@ -13,7 +13,7 @@ let workerPromise;
 if (config.mode === 'bot' || config.mode === 'hybrid') {
   if (config.polling) {
     bot = createBot();
-    await bot.start({ onStart: info => console.log(`[bot] @${info.username} polling started`) });
+    bot.start({ onStart: info => console.log(`[bot] @${info.username} polling started`) }).catch(error => { console.error('[bot] polling stopped:', error.message); process.exitCode = 1; });
   }
 }
 if (config.mode === 'worker' || config.mode === 'hybrid') {
