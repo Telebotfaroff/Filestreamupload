@@ -2,19 +2,57 @@ import pg from 'pg';
 import { config } from './config.js';
 const { Pool } = pg;
 let pool;
+const POLLER_LOCK_ID = '849205170231';
+
+function normalizedConnectionString(value) {
+  try {
+    const url = new URL(value);
+    const sslmode = url.searchParams.get('sslmode');
+    if (['prefer', 'require', 'verify-ca'].includes((sslmode || '').toLowerCase())) {
+      url.searchParams.set('sslmode', 'verify-full');
+    }
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
 
 export function db() {
   if (!pool) {
     if (!config.databaseUrl) throw new Error('DATABASE_URL is required');
     pool = new Pool({
-      connectionString: config.databaseUrl,
+      connectionString: normalizedConnectionString(config.databaseUrl),
       ssl: config.pgSsl ? { rejectUnauthorized: false } : false,
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
     });
+    pool.on('error', error => console.error('[db] idle client error:', error.message));
   }
   return pool;
+}
+
+// A session-level PostgreSQL advisory lock ensures only one app instance polls Telegram.
+// Worker-only instances do not need this lock and can still process the shared queue.
+export async function acquirePollerLock() {
+  const client = await db().connect();
+  try {
+    const result = await client.query('SELECT pg_try_advisory_lock($1::bigint) AS acquired', [POLLER_LOCK_ID]);
+    if (!result.rows[0]?.acquired) {
+      client.release();
+      return null;
+    }
+    let released = false;
+    return async () => {
+      if (released) return;
+      released = true;
+      try { await client.query('SELECT pg_advisory_unlock($1::bigint)', [POLLER_LOCK_ID]); }
+      finally { client.release(); }
+    };
+  } catch (error) {
+    client.release();
+    throw error;
+  }
 }
 
 export async function migrate() {
