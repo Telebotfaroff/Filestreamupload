@@ -34,7 +34,7 @@ export function createBot() {
     if (!media) return;
     const fileName = msg.document?.file_name || msg.video?.file_name || msg.audio?.file_name || `telegram-${media.file_id}`;
     const fileSize = media.file_size || null;
-    if (fileSize && fileSize > config.maxTelegramFileBytes) return ctx.reply('This file exceeds the current Telegram intake limit.');
+    if (fileSize && fileSize > config.maxTelegramFileBytes) return ctx.reply('Telegram Bot API intake is currently limited to 20 MB. Large Telegram files will be supported through a user-mode client in a later update.');
     try {
       const id = await enqueue({ userId: ctx.from.id, chatId: ctx.chat.id, sourceType: 'telegram', source: { fileId: media.file_id, fileUniqueId: media.file_unique_id }, fileName, fileSize });
       await ctx.reply(`Added to queue · Job #${id}\nFile: ${fileName}`);
