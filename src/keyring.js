@@ -22,14 +22,17 @@ function decrypt(value) {
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 export async function addApiKey(rawKey, label = 'key') {
-  const key = rawKey.trim();
-  if (!/^fn_live_[A-Za-z0-9]{22}$/.test(key)) throw new Error('Expected a FileNext key in fn_live_<22 chars> format.');
+  const key = String(rawKey || '').trim();
+  // FileNext keys have a stable prefix; do not assume a fixed token length.
+  if (!/^fn_live_[^\s]{12,512}$/.test(key)) {
+    throw new Error('Invalid key format. Paste the complete FileNext API key beginning with fn_live_.');
+  }
   const result = await db().query(`
     INSERT INTO api_keys(key_hash,encrypted_key,label)
     VALUES($1,$2,$3)
     ON CONFLICT(key_hash) DO UPDATE SET enabled=TRUE,label=EXCLUDED.label
     RETURNING id
-  `, [digest(key), encrypt(key), label.slice(0, 48)]);
+  `, [digest(key), encrypt(key), String(label || 'key').slice(0, 48)]);
   return result.rows[0].id;
 }
 export async function listApiKeys() {
@@ -63,14 +66,12 @@ export async function chooseApiKey(expectedBytes = 0) {
     `, [reserve, config.filenext.dailyLimitBytes]);
     if (!result.rows.length) {
       const state = await client.query(`
-        SELECT COUNT(*) FILTER (WHERE enabled=TRUE)::int AS enabled_count,
-          COUNT(*) FILTER (WHERE enabled=TRUE AND
-            (CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN 0 ELSE daily_used_bytes END) < $1)::int AS available_count
+        SELECT COUNT(*) FILTER (WHERE enabled=TRUE)::int AS enabled_count
         FROM api_keys
-      `, [config.filenext.dailyLimitBytes]);
+      `);
       await client.query('COMMIT');
       const message = state.rows[0].enabled_count === 0
-        ? 'No enabled FileNext API key is configured. Add one with /addkey LABEL API_KEY, then check /keys.'
+        ? 'No enabled FileNext API key is configured. Add one with /addkey YOUR_API_KEY, then check /keys.'
         : 'All enabled FileNext API keys have reached their daily quota or cannot fit this file. Add another key or wait for the UTC daily reset.';
       const error = new Error(message);
       error.retryable = false;
