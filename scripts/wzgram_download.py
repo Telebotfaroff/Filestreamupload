@@ -54,6 +54,7 @@ async def main():
             line = await asyncio.to_thread(sys.stdin.readline)
             if not line:
                 break
+            request = {}
             try:
                 request = json.loads(line)
                 request_id = request['id']
