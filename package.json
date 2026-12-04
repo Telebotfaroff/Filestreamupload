@@ -4,13 +4,15 @@
   "private": true,
   "description": "Public Telegram file relay with FileNext storage and shared Heroku/Colab workers",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/index.js",
     "bot": "node src/index.js --mode=bot",
     "worker": "node src/index.js --mode=worker",
     "hybrid": "node src/index.js --mode=hybrid",
-    "check": "node --check src/index.js && node --check src/config.js && node --check src/db.js && node --check src/queue.js && node --check src/filenext.js && node --check src/worker.js && node --check src/bot.js"
+    "check": "node --check src/index.js && node --check src/config.js && node --check src/db.js && node --check src/queue.js && node --check src/filenext.js && node --check src/worker.js && node --check src/bot.js && node --check src/admin.js && node --check src/keyring.js && node --check src/downloader.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
