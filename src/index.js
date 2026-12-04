@@ -3,6 +3,7 @@ import { migrate, closeDb, acquirePollerLock } from './db.js';
 import { recoverStaleJobs } from './queue.js';
 import { createBot } from './bot.js';
 import { runWorkers, stopWorkers } from './worker.js';
+import { stopWzgramService } from './wzgram.js';
 
 validateConfig({ requireBot: config.mode !== 'worker' });
 await migrate();
@@ -39,6 +40,7 @@ if (config.mode === 'worker' || config.mode === 'hybrid') {
 async function shutdown(signal) {
   console.log(`[system] ${signal}; shutting down`);
   stopWorkers();
+  stopWzgramService();
   if (bot) await bot.stop();
   await releasePollerLock?.();
   releasePollerLock = undefined;
