@@ -4,6 +4,7 @@ import { registerUser, enqueue, listJobs, getStats } from './queue.js';
 import { registerAdmin } from './admin.js';
 
 const line = '━━━━━━━━━━━━━━━━━━━━';
+const escapeHtml = value => String(value ?? '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
 const statusLabel = status => ({
   queued: '🕓 Waiting',
   processing: '⚙️ Processing',
@@ -24,7 +25,7 @@ export function createBot() {
 
   bot.command('start', async ctx => {
     await registerUser(ctx.from);
-    const name = ctx.from.first_name || 'there';
+    const name = escapeHtml(ctx.from.first_name || 'there');
     await ctx.reply(
       `🚀 <b>FileStreamUpload</b>
 ${line}
