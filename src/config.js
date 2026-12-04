@@ -5,12 +5,13 @@ const num = (key, fallback) => {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 };
 const list = (value = '') => value.split(',').map(x => x.trim()).filter(Boolean);
+const cliMode = process.argv.find(value => value.startsWith('--mode='))?.slice(7);
 
 export const config = {
   token: process.env.BOT_TOKEN || '',
   botApiRoot: (process.env.BOT_API_ROOT || 'https://api.telegram.org').replace(/\/$/, ''),
   owners: new Set(list(process.env.BOT_OWNER_IDS).map(String)),
-  mode: process.env.APP_MODE || 'hybrid',
+  mode: process.env.APP_MODE || cliMode || 'hybrid',
   polling: process.env.POLLING_ENABLED !== 'false',
   databaseUrl: process.env.DATABASE_URL || '',
   pgSsl: process.env.PGSSL !== 'false',
