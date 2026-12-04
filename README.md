@@ -6,11 +6,11 @@ Public Telegram file intake bot with FileNext as the destination. Node.js 22 app
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Telebotfaroff/Filestreamupload/blob/main/colab/FileStreamUpload_Colab.ipynb)
 
-The notebook installs **WZGram**, a Telegram MTProto client, and uses it as the media-download engine. The bot receives updates through the regular Bot API, stores the source chat/message IDs in PostgreSQL, then WZGram fetches the original message and downloads its media to temporary storage. The Node.js worker uploads that file to FileNext and deletes the temporary job directory.
+The notebook installs **WZGram**, a Telegram MTProto client, and uses it as the media-download engine. The bot receives updates through the regular Bot API, stores the source chat/message IDs in PostgreSQL, then one long-lived WZGram MTProto client fetches original messages and downloads media to temporary storage. The Node.js worker reuses that client across jobs, instead of authorizing a new Telegram MTProto session for every file. Its session is persisted under the temporary storage directory for the lifetime of the Colab runtime, and the worker shuts the client down cleanly.
 
 The notebook securely prompts for your Telegram **API ID + API hash**, bot token, PostgreSQL URL and encryption secret. WZGram authenticates using the bot token plus your API ID/hash. FileNext keys are added in Telegram using `/addkey LABEL API_KEY`.
 
-Keep the Colab runtime connected while jobs are actively processing. PostgreSQL preserves queued job records, but temporary files disappear when the runtime resets.
+Keep the Colab runtime connected while jobs are actively processing. PostgreSQL preserves queued job records, but temporary files and the local WZGram session disappear when the runtime resets. Telegram may temporarily rate-limit repeated bot authorization attempts; if startup reports FLOOD_WAIT, wait for the indicated period before restarting the worker. Do not repeatedly restart it during that period.
 
 ## Deployment modes
 
