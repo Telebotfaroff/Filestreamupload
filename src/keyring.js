@@ -23,7 +23,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 
 export async function addApiKey(rawKey, label = 'key') {
   const key = rawKey.trim();
-  if (key.length < 12 || key.length > 512 || /\s/.test(key)) throw new Error('That API key does not look valid.');
+  if (!/^fn_live_[A-Za-z0-9]{22}$/.test(key)) throw new Error('Expected a FileNext key in fn_live_<22 chars> format.');
   const result = await db().query(`
     INSERT INTO api_keys(key_hash,encrypted_key,label)
     VALUES($1,$2,$3)
@@ -35,7 +35,7 @@ export async function addApiKey(rawKey, label = 'key') {
 export async function listApiKeys() {
   const r = await db().query(`
     SELECT id,label,enabled,daily_used_bytes,
-      CASE WHEN usage_day < CURRENT_DATE THEN 0 ELSE daily_used_bytes END AS used_today,
+      CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN 0 ELSE daily_used_bytes END AS used_today,
       last_used_at,created_at
     FROM api_keys ORDER BY id
   `);
@@ -50,31 +50,35 @@ export async function deleteApiKey(id) {
   return r.rowCount > 0;
 }
 export async function chooseApiKey(expectedBytes = 0) {
+  const reserve = Math.max(0, Number(expectedBytes) || 0);
   const client = await db().connect();
   try {
     await client.query('BEGIN');
     const result = await client.query(`
       SELECT id,encrypted_key FROM api_keys
       WHERE enabled=TRUE
-        AND (CASE WHEN usage_day < CURRENT_DATE THEN 0 ELSE daily_used_bytes END) + $1 <= $2
+        AND (CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN 0 ELSE daily_used_bytes END) + $1 <= $2
       ORDER BY last_used_at NULLS FIRST, id
       FOR UPDATE SKIP LOCKED LIMIT 1
-    `, [Math.max(0, Number(expectedBytes) || 0), config.filenext.dailyLimitBytes]);
+    `, [reserve, config.filenext.dailyLimitBytes]);
     if (!result.rows.length) {
       await client.query('COMMIT');
       throw new Error('No enabled FileNext API key has enough daily quota remaining.');
     }
     const row = result.rows[0];
-    await client.query('UPDATE api_keys SET usage_day=CURRENT_DATE,daily_used_bytes=CASE WHEN usage_day < CURRENT_DATE THEN $2 ELSE daily_used_bytes+$2 END,last_used_at=NOW() WHERE id=$1',
-      [row.id, Math.max(0, Number(expectedBytes) || 0)]);
+    await client.query(`UPDATE api_keys SET usage_day=(NOW() AT TIME ZONE 'UTC')::date,
+      daily_used_bytes=CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN $2 ELSE daily_used_bytes+$2 END,
+      last_used_at=NOW() WHERE id=$1`, [row.id, reserve]);
     await client.query('COMMIT');
-    return { id: row.id, apiKey: decrypt(row.encrypted_key) };
+    return { id: row.id, apiKey: decrypt(row.encrypted_key), reservedBytes: reserve };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally { client.release(); }
 }
-export async function recordKeyUsage(id, actualBytes) {
-  const bytes = Math.max(0, Number(actualBytes) || 0);
-  await db().query('UPDATE api_keys SET daily_used_bytes=GREATEST(0,daily_used_bytes+$2),usage_day=CURRENT_DATE WHERE id=$1', [id, bytes]);
+export async function adjustKeyReservation(id, reservedBytes, actualBytes = 0) {
+  const delta = Number(actualBytes) - Number(reservedBytes);
+  await db().query(`UPDATE api_keys SET daily_used_bytes=GREATEST(0,
+    CASE WHEN usage_day < (NOW() AT TIME ZONE 'UTC')::date THEN 0 ELSE daily_used_bytes END + $2),
+    usage_day=(NOW() AT TIME ZONE 'UTC')::date WHERE id=$1`, [id, delta]);
 }
