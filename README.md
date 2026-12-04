@@ -6,18 +6,11 @@ Public Telegram file intake bot with FileNext as the destination. Node.js 22 app
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Telebotfaroff/Filestreamupload/blob/main/colab/FileStreamUpload_Colab.ipynb)
 
-The notebook builds Telegram's official **local Bot API server** and uses your Telegram **API ID + API hash** to enable large Telegram media downloads. It then installs Node.js 22, clones this repository, runs syntax checks, and starts the bot plus workers.
+The notebook installs **WZGram**, a Telegram MTProto client, and uses it as the media-download engine. The bot receives updates through the regular Bot API, stores the source chat/message IDs in PostgreSQL, then WZGram fetches the original message and downloads its media to Colab temporary storage. The Node.js worker uploads that file to FileNext and deletes the temporary job directory.
 
-The notebook securely prompts for API credentials, bot token, PostgreSQL URL and encryption secret. Secrets are kept in the active Colab runtime and are not written into the repository. FileNext keys are added through the owner bot using `/addkey LABEL fn_live_...`.
+The notebook securely prompts for your Telegram **API ID + API hash**, bot token, PostgreSQL URL and encryption secret. WZGram authenticates using the bot token plus your API ID/hash; no local Bot API server build or Bot API logout switch is needed. FileNext keys are added in Telegram using /addkey LABEL fn_live_....
 
-### Colab setup notes
-
-- Use the same persistent PostgreSQL database and the same `KEY_ENCRYPTION_SECRET` each time.
-- The notebook switches the bot token from Telegram's hosted Bot API to the local Bot API server. Telegram requires the `logOut` step before using a local server.
-- **Do not run another polling instance for the same bot token** while the Colab local Bot API server is active.
-- The Colab runtime must stay connected while it processes transfers. PostgreSQL preserves queued job records, but Colab's temporary files disappear when its runtime is reset.
-- The local Bot API server stores files on the Colab machine. Keep Telegram media workers in that same Colab runtime; do not let a separate Heroku worker claim jobs whose source files live on Colab's local disk.
-- This notebook uses the standard FileNext upload endpoint, so the FileNext 2 GiB per-request limit still applies.
+Keep the Colab runtime connected while jobs are active. PostgreSQL preserves queued job records, but temporary files disappear when the runtime resets. Run only one polling instance for this bot token.
 
 ## Deployment modes
 
