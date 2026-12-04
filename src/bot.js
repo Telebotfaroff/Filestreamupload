@@ -36,7 +36,7 @@ export function createBot() {
     const fileSize = media.file_size || null;
     if (fileSize && fileSize > config.maxTelegramFileBytes) return ctx.reply('This file exceeds the configured Telegram intake limit.');
     try {
-      const id = await enqueue({ userId: ctx.from.id, chatId: ctx.chat.id, sourceType: 'telegram', source: { fileId: media.file_id, fileUniqueId: media.file_unique_id }, fileName, fileSize });
+      const id = await enqueue({ userId: ctx.from.id, chatId: ctx.chat.id, sourceType: 'telegram', source: { messageId: msg.message_id, fileId: media.file_id, fileUniqueId: media.file_unique_id, mimeType: media.mime_type || null }, fileName, fileSize });
       await ctx.reply(`Added to queue · Job #${id}\nFile: ${fileName}`);
     } catch (error) { await ctx.reply(error.message); }
   });
