@@ -1,18 +1,35 @@
 # FileStreamUpload
 
-Public Telegram file intake bot with FileNext as the destination. The same Node.js 22 codebase is designed to run on Heroku, Google Colab, or as a hybrid bot + worker deployment.
+Public Telegram file intake bot with FileNext as the destination. Node.js 22 application with a shared PostgreSQL queue and deployment modes for Heroku and Google Colab.
+
+## Open in Google Colab
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Telebotfaroff/Filestreamupload/blob/main/colab/FileStreamUpload_Colab.ipynb)
+
+The notebook builds Telegram's official **local Bot API server** and uses your Telegram **API ID + API hash** to enable large Telegram media downloads. It then installs Node.js 22, clones this repository, runs syntax checks, and starts the bot plus workers.
+
+The notebook securely prompts for API credentials, bot token, PostgreSQL URL and encryption secret. Secrets are kept in the active Colab runtime and are not written into the repository. FileNext keys are added through the owner bot using `/addkey LABEL fn_live_...`.
+
+### Colab setup notes
+
+- Use the same persistent PostgreSQL database and the same `KEY_ENCRYPTION_SECRET` each time.
+- The notebook switches the bot token from Telegram's hosted Bot API to the local Bot API server. Telegram requires the `logOut` step before using a local server.
+- **Do not run another polling instance for the same bot token** while the Colab local Bot API server is active.
+- The Colab runtime must stay connected while it processes transfers. PostgreSQL preserves queued job records, but Colab's temporary files disappear when its runtime is reset.
+- The local Bot API server stores files on the Colab machine. Keep Telegram media workers in that same Colab runtime; do not let a separate Heroku worker claim jobs whose source files live on Colab's local disk.
+- This notebook uses the standard FileNext upload endpoint, so the FileNext 2 GiB per-request limit still applies.
 
 ## Deployment modes
 
 - `bot`: Telegram polling process only.
-- `worker`: queue consumer only; can run on Heroku or Colab.
+- `worker`: queue consumer only.
 - `hybrid`: Telegram polling and workers in one process.
 
-Only one instance should poll a given Telegram bot token. In hybrid mode, run one polling instance and any number of worker instances. All deployments must use the same PostgreSQL database.
+Only one instance should poll a given Telegram bot token. All deployments that share jobs must use the same PostgreSQL database. For a standard Heroku deployment using Telegram's hosted Bot API, Telegram file downloads are limited to 20 MB. For larger Telegram media, use the Colab notebook's local Bot API setup.
 
 ## FileNext API
 
-Uploads use the official FileNext v1 endpoint:
+Uploads use the FileNext v1 endpoint:
 
 - `POST https://openfile.one/api/v1/upload`
 - Bearer API-key authentication
@@ -28,7 +45,7 @@ API keys are encrypted at rest in PostgreSQL using AES-256-GCM. Set `KEY_ENCRYPT
 /keys
 ```
 
-Use `/enablekey ID`, `/disablekey ID`, and `/delkey ID` to manage keys. Keys are selected with a daily quota reservation so concurrent workers do not all spend the same remaining quota.
+Use `/enablekey ID`, `/disablekey ID`, and `/delkey ID` to manage keys. Key selection reserves daily quota before starting an upload to reduce concurrent over-allocation.
 
 ## Required configuration
 
@@ -39,7 +56,9 @@ Copy `.env.example` to `.env` and set:
 - `DATABASE_URL` (shared PostgreSQL)
 - `KEY_ENCRYPTION_SECRET`
 
-## Local / Colab
+For local Bot API mode, also set `BOT_API_ROOT` to the local server URL. The Colab notebook configures this automatically and passes Telegram API ID/hash to the local server.
+
+## Local / Heroku
 
 ```bash
 npm install
@@ -47,18 +66,15 @@ npm run check
 APP_MODE=hybrid npm start
 ```
 
-For a Colab worker attached to a Heroku-hosted bot, set `APP_MODE=worker`, the same `DATABASE_URL`, `BOT_TOKEN` (needed for Telegram file intake notifications/downloads), and the same encryption secret. Do not start polling in both places.
-
-## Heroku
-
-Use Node.js 22 and Heroku Postgres. Set the config vars from `.env.example`. A single web dyno can run `npm start` with `APP_MODE=hybrid`, or separate web and worker dynos can use `APP_MODE=bot` and `APP_MODE=worker`.
+Heroku uses Node.js 22 and Heroku Postgres. Set config vars from `.env.example`. A single web dyno can run `APP_MODE=hybrid`, or separate web and worker dynos can use `APP_MODE=bot` and `APP_MODE=worker`. Do not run two pollers for the same token.
 
 ## Current transfer limits
 
 - External HTTP/HTTPS URLs are downloaded to bounded temporary storage and uploaded to FileNext.
-- Telegram media is currently downloaded through the public Bot API, which has a 20 MB download limit. Larger Telegram files need a user-mode Telegram client or a local Bot API server; that intake path is not implemented yet.
+- Telegram media through the hosted Bot API is limited to 20 MB.
+- The Colab notebook builds the official local Bot API server and uses its local file paths for larger Telegram downloads.
 - Files above 2 GiB need FileNext's separate resumable session-auth API and are not supported by the current adapter.
-- Jobs and status are stored in PostgreSQL; workers on Heroku and Colab consume the same persistent queue.
+- Jobs and status are stored in PostgreSQL. Temporary downloaded files are not persistent across Colab runtime resets.
 
 ## Public-service defaults
 
